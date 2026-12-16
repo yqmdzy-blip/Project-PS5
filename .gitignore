@@ -21,3 +21,6 @@ output/
 dist/
 resources/Assets/*
 !resources/Assets/Localization/
+resources/Licenses/
+release/
+UserData/

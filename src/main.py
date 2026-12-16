@@ -1,5 +1,26 @@
 import sys,os
 os.environ.setdefault('QSG_RHI_BACKEND','d3d11')
+from pathlib import Path
+def select_backend():
+ root=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+ saved=root/'UserData'/'vodka-path.txt'
+ if 'PROJECT_VODKA' in os.environ or '--test' in sys.argv:return
+ if saved.is_file():
+  path=Path(saved.read_text('utf8').strip())
+  if (path/'launcher-config.json').is_file() and (path/'vodka.exe').is_file():
+   os.environ['PROJECT_VODKA']=str(path);return
+ from PyQt6.QtWidgets import QApplication,QFileDialog,QMessageBox
+ picker=QApplication(sys.argv)
+ picker.setQuitOnLastWindowClosed(False)
+ while True:
+  folder=QFileDialog.getExistingDirectory(None,'选择已配置的 VODKA 安装目录 / Select VODKA folder')
+  if not folder:sys.exit(0)
+  if all((Path(folder)/f).is_file() for f in ['vodka.exe','launcher-config.json']):break
+  QMessageBox.warning(None,'VODKA','请先在 VODKA 启动器里配置游戏并保存。\nSelect the folder containing vodka.exe and launcher-config.json.')
+ saved.parent.mkdir(exist_ok=True);saved.write_text(folder,'utf8')
+ os.environ['PROJECT_VODKA']=folder
+ return picker
+_picker=select_backend() if __name__=='__main__' else None
 from shell import *
 from PyQt6.QtQuick import QQuickView
 from PyQt6.QtGui import QFontDatabase,QColor,QCursor,QIcon
@@ -36,6 +57,9 @@ class View(QQuickView):
   horiz=s.page in ['home','center','profile']
   s.key(('left' if horiz else 'up') if e.angleDelta().y()>0 else ('right' if horiz else 'down'))
  def closeEvent(v,e):
+  if s.updating:
+   if s.installing:e.ignore();return
+   s.cancel_update()
   if s.ed and not test:s.guarded();e.ignore()
   else:super().closeEvent(e)
 def pin(raised):
@@ -127,7 +151,7 @@ def tick():
 def main():
  global s,view,app,timer
  ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ProjectPS5.LocalShell')
- app=QGuiApplication(sys.argv);app.setWindowIcon(QIcon(str(A/'Assets/Icons/ProjectPS5.ico')));app.setQuitOnLastWindowClosed(True)
+ app=_picker or QGuiApplication(sys.argv);app.setWindowIcon(QIcon(str(A/'Assets/Icons/ProjectPS5.ico')));app.setQuitOnLastWindowClosed(True)
  for f in list((A/'Assets/Fonts').glob('*.ttf'))+list((R/'Orbis').glob('SST*.ttf')):QFontDatabase.addApplicationFont(str(f))
  s=Shell();app.aboutToQuit.connect(lambda:s.googleCancel.set());s.pad.poll(False);s.check=s.fade=0
  if test:s.p['volume']=s.p['music']=0

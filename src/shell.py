@@ -1,3 +1,4 @@
+import vodka_update as up
 from runtime import *
 from prompt import Gate
 import google_profile
@@ -21,6 +22,7 @@ class Shell(QObject):
   super().__init__();s.p=dict(defaults)
   if prefs.exists():s.p.update(read(prefs))
   s.latest=uri(max((D/'Captures').glob('*.png'),default=None));s.pad=Pads();s.proc=Process();s.audio=Audio();s.audio.music('ambient');s.game=0;s.focus=0;s.stack=[];s.rows=[];s.ed={};s.media='';s.query='';s.popup=False;s.last=time.monotonic();s.entered=s.p['fast'];s.pending=None;s.tab=0;s.now='';s.hold=False
+  s.updateEvent.connect(s.update_event)
   s.googleBusy=False;s.googleCancel=threading.Event();s.googleDone.connect(s.google_complete);s.googleError.connect(s.google_failed)
   s.reload();s.page='boot';s.result.connect(s.notify)
  def reload(s):
@@ -159,7 +161,7 @@ class Shell(QObject):
   def reset():
    for k in 'fast contrast large reduce quiet volume music sleep safe brightness'.split():s.p[k]=defaults[k]
    s.sync();s.pop();s.notify('已恢复默认设置')
-  s.push('系统',[('系统信息',lambda:s.info('系统信息',[('Project PS5','0.7.2'),('VODKA',s.d['version']),('Windows',sys.getwindowsversion().build),('CPU',os.cpu_count()),('RAM',size(psutil.virtual_memory().total)),('PlayStation Network','不可用')])),('系统语言',languages,s.p['lang']),('日期和时间',lambda:s.info('日期和时间',[('Windows',s.loc.toString(QDateTime.currentDateTime(),QLocale.FormatType.LongFormat))])),('节能',lambda:s.pref('节能',[('自动待机','sleep',[0,5,15,30,60],['关闭','5 min','15 min','30 min','60 min'])])),('外观和声音',s.sound),('数据备份',backup),('恢复默认设置',lambda:s.push('恢复外壳偏好设置？',[('取消',s.pop),('确认',reset)],'menu')),('系统更新',None,'仅限本地')])
+  s.push('系统',[('系统信息',lambda:s.info('系统信息',[('Project PS5','0.7.3'),('VODKA',s.d['version']),('Windows',sys.getwindowsversion().build),('CPU',os.cpu_count()),('RAM',size(psutil.virtual_memory().total)),('PlayStation Network','不可用')])),('系统语言',languages,s.p['lang']),('日期和时间',lambda:s.info('日期和时间',[('Windows',s.loc.toString(QDateTime.currentDateTime(),QLocale.FormatType.LongFormat))])),('节能',lambda:s.pref('节能',[('自动待机','sleep',[0,5,15,30,60],['关闭','5 min','15 min','30 min','60 min'])])),('外观和声音',s.sound),('数据备份',backup),('恢复默认设置',lambda:s.push('恢复外壳偏好设置？',[('取消',s.pop),('确认',reset)],'menu')),('系统更新',None,'仅限本地')])
  def sound(s):
   def devices():s.info('音频设备',[('音频输出',x.description()) for x in QMediaDevices.audioOutputs()]+[('麦克风',x.description()) for x in QMediaDevices.audioInputs()])
   s.push('声音',[('音频设备',devices,QMediaDevices.defaultAudioOutput().description()),('音量',lambda:s.pref('音量',[('系统音乐','music',list(range(0,101,5))),('系统音效','volume',list(range(0,101,5)))])),('麦克风',devices,QMediaDevices.defaultAudioInput().description())])
@@ -196,8 +198,68 @@ class Shell(QObject):
    entries.append((k,lambda k=k,f=f:folder(k,f),'›'))
   s.push('存储空间',entries)
 
+ updateEvent=pyqtSignal(object)
+ updating=False
+ def check_update(s,info=None,custom=False):
+  if s.updating:return
+  if s.ed or s.proc.child:return s.err(s.tr('请先保存设置并退出游戏'))
+  s.updating=True;s.installing=False;s.updateId=getattr(s,'updateId',0)+1
+  job=s.updateId
+  current=version()
+  s.push('VODKA',[(s.tr('正在下载') if info else s.tr('正在检查更新'),None,current),('取消',s.cancel_update)],idx=1,replace=bool(info))
+  def send(kind,arg):
+   if s.updateId!=job:raise InterruptedError()
+   s.updateEvent.emit((job,kind,arg))
+  def worker():
+   try:
+    up.number(current)
+    if info is None:
+     release=up.latest()
+     send('result',(current,release,up.localized(R)))
+    else:
+     up.idle()
+     data=up.download(info,lambda msg:send('progress',msg))
+     if s.updateId!=job:return
+     s.installing=True
+     if s.updateId!=job:return
+     send('install',info[0])
+     folder=up.apply(R,data,info,current,custom)
+     send('done',folder)
+   except InterruptedError:return
+   except Exception as exc:
+    if s.updateId==job:send('error',str(exc))
+  threading.Thread(target=worker,daemon=True).start()
+ def cancel_update(s):
+  if not s.installing:
+   s.updateId+=1;s.updating=False;s.pop()
+ def update_event(s,event):
+  job,kind,payload=event
+  if job!=s.updateId:return
+  if kind=='progress':
+   s.rows[0]=(s.tr('正在下载'),payload,'');s.publish();return
+  if kind=='install':
+   s.push('VODKA',[('正在备份并安装',None,payload)],replace=True);return
+  s.updating=False;s.installing=False
+  if kind=='error':
+   (D/'update.log').write_text(payload,encoding='utf8')
+   rows=[('重试',lambda:(s.pop(),s.check_update())),('打开日志',lambda:os.startfile(D/'update.log'))]
+   return s.push('更新失败',rows,replace=True)
+  if kind=='done':
+   s.reload();s.pop();s.pop();s.backend();s.notify('更新完成')
+   return s.push('更新完成',[('VODKA',None,version()),('配置备份',lambda:os.startfile(payload)),('返回',s.pop)],idx=2)
+  current,release,custom=payload
+  newer=up.number(release[0])>up.number(current)
+  def confirm():
+   title='安装官方版将替换 F10 汉化' if custom else '安装更新'
+   s.push(title,[('取消',s.pop),('备份并安装官方版',lambda:install(),release[0])],'menu')
+  def install():
+   s.pop();s.check_update(release,custom)
+  rows=[('当前版本',None,current),('最新正式版',None,release[0]),('更新说明',lambda:os.startfile(up.WEB+'/tag/v'+release[0]))]
+  if newer:rows.append(('安装更新',confirm,f'{release[2]/1048576:.1f} MiB'))
+  rows.append(('返回',s.pop))
+  s.push('有可用更新' if newer else '已是最新版本',rows,idx=3,replace=True)
  def backend(s):
-  s.push('VODKA',[(a,lambda i=i:s.group(i)) for i,(a,_) in enumerate(groups)]+[('保存更改',s.commit)])
+  s.push('VODKA',[('检查更新',s.check_update,version())]+[(a,lambda i=i:s.group(i)) for i,(a,_) in enumerate(groups)]+[('保存更改',s.commit)])
  def group(s,j,replace=False):
   title,keys=groups[j]
   if j==7:
@@ -339,6 +401,9 @@ class Shell(QObject):
    with (D/'errors.log').open('a',encoding='utf8') as f:traceback.print_exc(file=f)
    s.err(str(ex))
  def handle(s,k):
+  if s.updating:
+   if (k=='back' or (k=='ok' and s.focus==1)) and not s.installing:s.cancel_update()
+   return
   if s.page=='running' and k not in ('center','home'):return
   a=s.page;i=s.focus;s.last=time.monotonic()
   if s.popup or a in ('shutdown','login','handoff','resume'):return
