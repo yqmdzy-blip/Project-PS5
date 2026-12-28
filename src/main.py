@@ -3,22 +3,22 @@ os.environ.setdefault('QSG_RHI_BACKEND','d3d11')
 from pathlib import Path
 def select_backend():
  root=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
- saved=root/'UserData'/'vodka-path.txt'
- if 'PROJECT_VODKA' in os.environ or '--test' in sys.argv:return
+ saved=root/'UserData'/'tequila-path.txt'
+ if 'PROJECT_TEQUILA' in os.environ or '--test' in sys.argv:return
  if saved.is_file():
   path=Path(saved.read_text('utf8').strip())
-  if (path/'launcher-config.json').is_file() and (path/'vodka.exe').is_file():
-   os.environ['PROJECT_VODKA']=str(path);return
+  if (path/'launcher-config.json').is_file() and (path/'tequila-launcher.exe').is_file():
+   os.environ['PROJECT_TEQUILA']=str(path);return
  from PyQt6.QtWidgets import QApplication,QFileDialog,QMessageBox
  picker=QApplication(sys.argv)
  picker.setQuitOnLastWindowClosed(False)
  while True:
-  folder=QFileDialog.getExistingDirectory(None,'选择已配置的 VODKA 安装目录 / Select VODKA folder')
+  folder=QFileDialog.getExistingDirectory(None,'选择已配置的 TEQUILA 安装目录 / Select TEQUILA folder')
   if not folder:sys.exit(0)
-  if all((Path(folder)/f).is_file() for f in ['vodka.exe','launcher-config.json']):break
-  QMessageBox.warning(None,'VODKA','请先在 VODKA 启动器里配置游戏并保存。\nSelect the folder containing vodka.exe and launcher-config.json.')
+  if all((Path(folder)/f).is_file() for f in ['tequila-launcher.exe','launcher-config.json']):break
+  QMessageBox.warning(None,'TEQUILA','请先在 TEQUILA 启动器里配置游戏并保存。\nSelect the folder containing tequila-launcher.exe and launcher-config.json.')
  saved.parent.mkdir(exist_ok=True);saved.write_text(folder,'utf8')
- os.environ['PROJECT_VODKA']=folder
+ os.environ['PROJECT_TEQUILA']=folder
  return picker
 _picker=select_backend() if __name__=='__main__' else None
 from shell import *
@@ -126,7 +126,7 @@ def tick():
     owner=W.DWORD();u.GetWindowThreadProcessId(fg,ctypes.byref(owner))
     if isinstance(s.proc.child,SteamSession):
      if not s.proc.child.owned(owner.value) and not s.proc.child.client_foreground() and owner.value!=os.getpid():pin(False)
-    elif s.proc.child and owner.value not in (os.getpid(),s.proc.child.pid):pin(False)
+    elif s.proc.child and owner.value not in (os.getpid(),s.proc.child.pid,s.proc.active_pid()):pin(False)
   if s.page=='running' and not s.proc.child:s.home();act('front')
   if s.p['sleep'] and not s.proc.child and s.page=='home' and t-s.last>s.p['sleep']*60:s.go('sleep')
   if not s.proc.child and s.page=='home' and not s.ed and t-getattr(s,'refreshTime',0)>2:
@@ -134,7 +134,7 @@ def tick():
    signature=release_signature()
    if signature!=s.signature:
     try:s.reload();s.publish()
-    except Exception:s.err('VODKA · '+s.tr('不可用'))
+    except Exception:s.err('TEQUILA · '+s.tr('不可用'))
     s.signature=signature
   now=(int(time.time()/60),s.pad.info)
   if now!=s.now and s.page!='running':s.now=now;s.publish()
@@ -182,18 +182,26 @@ def main():
  timer=QTimer();timer.timeout.connect(tick);timer.start(12)
  if '--google-login' in sys.argv:QTimer.singleShot(700,s.google_login)
  return app.exec()
+if __name__=='__main__' and '--check-tequila' in sys.argv:
+ os.environ['QT_QPA_PLATFORM']='offscreen'
+ os.environ['QSG_RHI_BACKEND']='software'
+ test=True
+ app=_picker or QGuiApplication(sys.argv)
+ s=Shell()
+ view=QQuickView()
+ ctx=view.rootContext();ctx.setContextProperty('bridge',s);ctx.setContextProperty('assets',QUrl.fromLocalFile(str(A/'Assets')+'/').toString())
+ view.setSource(QUrl.fromLocalFile(str(A/'Main.qml')))
+ if not view.rootObject():raise RuntimeError(str(view.errors()))
+ s.home();s.backend()
+ for j in range(len(groups)):s.group(j)
+ args,env=command();check_cli(args)
+ meta=state()[3]
+ report=dict(args=args,version=meta['version'],engine=meta['v']['engine'],preset=meta['v']['dlssPreset'],prep=command(True)[0],mods=meta['mods'])
+ put(D/'tequila-check.json',json.dumps(report,ensure_ascii=False).encode())
+ sys.exit(0)
 if __name__=='__main__':
  try:sys.exit(main())
  except Exception as e:
   failure(*sys.exc_info())
   if not test:u.MessageBoxW(None,str(e),'Project PS5',16)
   sys.exit(1)
-
-
-
-
-
-
-
-
-

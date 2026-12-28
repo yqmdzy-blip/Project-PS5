@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, "src")
-import vodka as v
+import tequila as v
 
 class BackendTests(unittest.TestCase):
     def setUp(self):
@@ -22,6 +22,18 @@ class BackendTests(unittest.TestCase):
         v.put(v.cfg, json.dumps(config).encode())
         self.ini = self.root / "7952987A/settings.ini"
         v.put(self.ini, b"[picture]\r\ncustom = local\r\n")
+
+    def test_tequila_launch(self):
+        config = v.read(v.cfg)
+        config["paths"].update(gameDir=str(self.root), cacheDir=str(self.root),
+                               shaderReplace="", larpExe=str(self.root / "tequila.exe"))
+        for name in ["tequila.exe", "tequila-launcher.exe", "game_scarlett_master.exe"]:
+            (self.root / name).touch()
+        for engine, flag in [("native", "--native"), ("classic", "--pipelines")]:
+            config["launch"]["engine"] = engine
+            v.put(v.cfg, json.dumps(config).encode())
+            self.assertEqual(v.command()[0], [str(self.root / "tequila-launcher.exe"), "--play"])
+            self.assertEqual(v.command(True)[0][-1], flag)
 
     def test_roundtrip(self):
         changes = dict(hdr_brightness="55", hdr_black_level="45", hdr_peak_brightness="1000",

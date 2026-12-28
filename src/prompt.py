@@ -42,7 +42,7 @@ class Gate:
     if jobs and int(jobs[-1])>0:s.until=time.monotonic()+100
     else:return
    except OSError:return
-  if not h or not p.ready or u.GetForegroundWindow()!=h or window(p.child.pid)!=h:s.matches=0;return
+  if not h or not p.ready or u.GetForegroundWindow()!=h or window(p.active_pid())!=h:s.matches=0;return
   if not is_prompt(region(h)):s.matches=0;return
   s.matches+=1
   if s.matches<2 or u.GetForegroundWindow()!=h or p.child.poll()!=None:return

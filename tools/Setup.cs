@@ -13,7 +13,7 @@ class Setup: Form {
  Setup(){
   Text="Project PS5    |    安装";Width=565;Height=285;StartPosition=FormStartPosition.CenterScreen;
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
-  Controls.AddRange(new Control[]{new Label{Text="独立 Windows 主机外壳    ·    需要本机 Vodka 环境\r\n选择新的空目录。安装程序只在该目录写入文件。",Left=25,Top=21,Height=60,Width=505},path,pick,install,bar});
+  Controls.AddRange(new Control[]{new Label{Text="独立 Windows 主机外壳    ·    需要本机 TEQUILA 环境\r\n选择新的空目录。安装程序只在该目录写入文件。",Left=25,Top=21,Height=60,Width=505},path,pick,install,bar});
   pick.Click+=(s,e)=>{using(var d=new FolderBrowserDialog())if(d.ShowDialog()==DialogResult.OK)path.Text=Path.Combine(d.SelectedPath,"ProjectPS5");};
   install.Click+=async(s,e)=>{
    try{

@@ -1,4 +1,4 @@
-from vodka import *
+from tequila import *
 from steam_session import SteamSession
 from ctypes import wintypes as W
 from PyQt6.QtCore import QUrl,QLocale,QDateTime
@@ -51,24 +51,49 @@ def library(custom):
   return uri(D/'Catalog'/name)
  games=[dict(logo=uri(A/'Assets/Games/gta-logo.png') or catalog('LOGO.png'),id='gta',name='Grand Theft Auto VI',cover=uri(A/'Assets/Games/gta.png') or catalog('MASTER.png') or uri(p/'xbs_logo_480.png'),wall=uri(A/'Assets/Games/gta.jpg') or catalog('GAMEHUB_COVER_ART.png') or uri(p/'xbs_splash.png'),exe=str(p/'game_scarlett_master.exe'))]
  return games+[dict(id=f,name=P(f).stem,exe=f,cover=uri(P(f).with_suffix('.png')),wall=uri(P(f).with_suffix('.jpg'))) for f in custom]+steam()
+def spawn_tequila(args,**kwargs):
+ # Keep the bundled Qt DLL directory out of the external runner.
+ frozen=getattr(sys,'frozen',False)
+ if frozen:ctypes.windll.kernel32.SetDllDirectoryW(None)
+ try:return sp.Popen(args,**kwargs)
+ finally:
+  if frozen:ctypes.windll.kernel32.SetDllDirectoryW(str(sys._MEIPASS))
+def game_window(parent):
+ try:children=psutil.Process(parent).children(recursive=True)
+ except psutil.Error:return 0,0
+ for proc in reversed(children):
+  try:
+   exe=P(proc.exe()).resolve()
+   if exe.parent not in (R.resolve(),(R/'native').resolve()) or exe.name.lower() not in ('tequila.exe','tequila-native.exe'):continue
+   h=window(proc.pid)
+   if h:return proc.pid,h
+  except (psutil.Error,OSError):pass
+ return 0,0
 class Process:
+ game_pid=0
+ def active_pid(self):
+  return self.game_pid or (self.child.pid if self.child else 0)
+
  child=None;hwnd=0;ready=False
  def start(self,g,prep=False):
   if self.child:raise ValueError('任务正在运行')
-  self.game=g;self.prep=prep;self.ready=False;self.hwnd=0;self.timeout=False
+  self.game_pid=0;self.game=g;self.prep=prep;self.ready=False;self.hwnd=0;self.timeout=False
   if g['id'].startswith('steam'):
    self.log=D/('steam-'+g['id'][5:]+'.log');self.child=SteamSession(g)
    self.started=self.child.started;self.visible_at=0;self.uncovered=False
    return
   if g['id']=='gta':
-   if running('vodka.exe'):raise ValueError('任务正在运行')
+   if busy():raise ValueError('請先關閉 TEQUILA 視窗或正在執行的遊戲')
    args,env=command(prep);check_cli(args);cwd=R
    for path in [R/'SDL3.dll',P(read(cfg)['paths']['shaderReplace'])]:
     if not path.exists():raise FileNotFoundError(str(path))
   else:args=[g['exe']];env=None;cwd=P(g['exe']).parent
   self.log=D/('session-'+time.strftime('%Y%m%d-%H%M%S')+'.log')
   with self.log.open('wb') as fd:
-   self.child=sp.Popen(args,cwd=cwd,env=env,stdin=sp.DEVNULL,stdout=fd,stderr=sp.STDOUT,creationflags=0x08000000)
+   self.child=(spawn_tequila if g['id']=='gta' else sp.Popen)(args,cwd=cwd,env=env,stdin=sp.DEVNULL,stdout=fd,stderr=sp.STDOUT,creationflags=0x08000000)
+  if g['id']=='gta' and not prep:
+   self.log=R/'logs/launcher.log'
+   self.offset=self.log.stat().st_size if self.log.exists() else 0
   self.started=time.monotonic();self.seen=0;self.presented=False;self.scene=False
  def poll(self):
   if not self.child:return ''
@@ -87,18 +112,22 @@ class Process:
    self.child=None;self.code=code;self.duration=int(now-self.started);self.hwnd=0
    return 'exit'
   if self.prep:return ''
-  h=window(self.child.pid)
+  if self.game['id']=='gta':
+   if self.game_pid and psutil.pid_exists(self.game_pid):h=window(self.game_pid)
+   else:h=0
+   if not h:self.game_pid,h=game_window(self.child.pid)
+  else:h=window(self.child.pid)
   if h:
    if h!=self.hwnd:self.seen=now
    elif not self.ready:
-    # Wait for actual present statistics on VODKA. A new logging format
+    # Wait for actual present statistics on TEQUILA. A new logging format
     # must not strand the user behind the startup view.
     if self.game['id']=='gta' and not self.scene:
      try:
       with self.log.open('rb') as f:
-       f.seek(max(0,self.log.stat().st_size-131072))
+       length=self.log.stat().st_size;f.seek(max(self.offset if length>=self.offset else 0,length-131072))
        data=f.read()
-      self.scene=b'pool small shadow buffers' in data
+      self.scene=b'render::frames:' in data or b'pool small shadow buffers' in data
       self.presented=self.presented or any(x in data for x in (b'times between presents over',b'presents a second',b'fps, '))
      except OSError:pass
     if self.game['id']!='gta' or (self.presented and (self.scene or now-self.seen>12)) or now-self.seen>20:
@@ -111,12 +140,12 @@ class Process:
  def close(self):
   if isinstance(self.child,SteamSession):
    return self.child.valid() and u.PostMessageW(self.child.hwnd,16,0,0)
-  if self.child and self.child.poll()==None and self.hwnd and window(self.child.pid)==self.hwnd:
+  if self.child and self.child.poll()==None and self.hwnd and window(self.active_pid())==self.hwnd:
    return u.PostMessageW(self.hwnd,16,0,0)
   return False
 def xbox_prompts(name):
  return not any(n in name.lower() for n in ('dualsense','dualshock','playstation','ps4','ps5'))
-class Pads:
+class SdlPads:
  def __init__(s):
   s.pad=None;s.last='';s.info='';s.guide=0;s.sdl=None;s.waitNeutral=False
   try:
@@ -148,7 +177,8 @@ class Pads:
   if not s.pad:return
   if t>s.scan or not s.info:
    pct=ctypes.c_int(-1);l.SDL_GetGamepadPowerInfo(s.pad,ctypes.byref(pct));s.info=(l.SDL_GetGamepadName(s.pad) or b'SDL3').decode(errors='replace')+('  %d%%'%pct.value if pct.value>=0 else '');s.scan=t+3
-  b=lambda i:l.SDL_GetGamepadButton(s.pad,i)
+  return s.decode(active,t,lambda i:l.SDL_GetGamepadButton(s.pad,i),lambda:[l.SDL_GetGamepadAxis(s.pad,j) for j in (0,1)])
+ def decode(s,active,t,b,axes):
   if not active:s.waitNeutral=True
   if b(5):
    if not s.guide:s.guide=t
@@ -159,7 +189,7 @@ class Pads:
   if not active:return
   k=next((k for i,k in [(0,'ok'),(1,'back'),(2,'save'),(3,'search'),(4,'capture'),(6,'more'),(9,'prev'),(10,'next'),(11,'up'),(12,'down'),(13,'left'),(14,'right'),(15,'capture')] if b(i)),'')
   if not k:
-   x,y=[l.SDL_GetGamepadAxis(s.pad,j) for j in (0,1)]
+   x,y=axes()
    edge=11500 if s.last in ('up','down','left','right') else 15500
    if max(abs(x),abs(y))>edge:k=('left' if x<0 else 'right') if abs(x)>abs(y) else ('up' if y<0 else 'down')
   if s.waitNeutral:
@@ -168,6 +198,56 @@ class Pads:
   if xbox_prompts(s.info) and b(4):k='center'
   if k!=s.last or k in ('up','down','left','right') and t>s.next:
    s.next=t+(.36 if k!=s.last else .105);s.last=k;return k
+class XState(ctypes.Structure):
+ _fields_=[('packet',ctypes.c_uint32),('buttons',ctypes.c_uint16),('lt',ctypes.c_uint8),('rt',ctypes.c_uint8),('x',ctypes.c_int16),('y',ctypes.c_int16),('rx',ctypes.c_int16),('ry',ctypes.c_int16)]
+
+class Pads(SdlPads):
+ masks=(4096,8192,16384,32768,32,1024,16,64,128,256,512,1,2,4,8,0)
+ def __init__(s):
+  s.pad=None;s.info='';s.last='';s.guide=0;s.waitNeutral=True;s.next=0
+  s.slot=None;s.nextScan=0;s.fallback=None;s.started=False;s.state=XState()
+  try:
+   s.lib=ctypes.WinDLL('xinput1_4.dll',winmode=0x800)
+   try:s.get=s.lib[100]
+   except (AttributeError,OSError):s.get=s.lib.XInputGetState
+   s.get.argtypes=[ctypes.c_uint,ctypes.POINTER(XState)]
+   s.get.restype=ctypes.c_uint
+  except OSError:s.get=None
+ def init_other(s):
+  s.fallback=SdlPads()
+ def poll(s,active):
+  now=time.monotonic()
+  if s.slot is not None and s.get(s.slot,ctypes.byref(s.state))!=0:
+   s.slot=None;s.pad=None;s.info='';s.nextScan=0;s.guide=0;s.last='';s.waitNeutral=True
+   if s.fallback:s.fallback.waitNeutral=True
+  if s.slot is None and now>=s.nextScan:
+   s.nextScan=now+.75
+   if s.get:
+    for i in range(4):
+     if s.get(i,ctypes.byref(s.state))==0:
+      s.slot=i;s.pad=i+1;s.info='Xbox · XInput';s.waitNeutral=True;s.guide=0;s.last='';break
+   if s.slot is None and not s.started:
+    s.started=True;threading.Thread(target=s.init_other,daemon=True).start()
+  if s.slot is not None:
+   bits=s.state.buttons
+   return s.decode(active,now,lambda i:bool(bits & s.masks[i]),lambda:(s.state.x,-s.state.y))
+  other=s.fallback
+  if other:
+   key=other.poll(active);s.pad=other.pad;s.info=other.info
+   return key
+ def rumble(s):
+  if s.slot is None:
+   other=s.fallback
+   return bool(other and other.pad and other.sdl.SDL_RumbleGamepad(other.pad,15000,15000,280))
+  i=s.slot
+  def set_strength(n):
+   motors=(ctypes.c_ushort*2)(n,n)
+   return s.lib.XInputSetState(i,ctypes.byref(motors))==0
+  if not set_strength(15000):return False
+  threading.Timer(.28,set_strength,args=(0,)).start()
+  return True
+
+
 class Audio:
  def __init__(s):
   s.bank=[]
@@ -188,6 +268,3 @@ class Audio:
   if not f.exists():f=A/'Assets/Audio/ambient.wav'
   url=QUrl.fromLocalFile(str(f))
   if p.source()!=url:p.setSource(url)
-
-
-

@@ -2,7 +2,7 @@ param([string]$Destination = 'release')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:PYTHONUTF8='1'
-$base = 'ProjectPS5-0.7.3'
+$base = 'ProjectPS5-0.8.1-TQ'
 $exe = 'output\ProjectPS5'
 if (!(Test-Path "$exe\ProjectPS5.exe") -or (Test-Path "$exe\UserData")) {throw 'Build a fresh distribution with build.ps1 first'}
 if (Test-Path $Destination) {throw 'Use a new release folder'}

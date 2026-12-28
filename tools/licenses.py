@@ -13,7 +13,7 @@ PyQt6 GPL v3, Qt6, Python, psutil and PyInstaller notices accompany this build.
 Qt Multimedia uses FFmpeg 7.1.5, LGPL 2.1 or later. https://ffmpeg.org/download.html
 Qt source: https://download.qt.io/archive/qt/6.11/
 PyQt: https://www.riverbankcomputing.com/software/pyqt/download
-SDL3 is loaded from the existing Vodka installation. No Sony firmware, audio, fonts, game data or Vodka binary is included.
+SDL3 is loaded from the existing TEQUILA installation. No Sony firmware, audio, fonts, game data or TEQUILA binary is included.
 Local font and artwork lookup is for personal use. Do not distribute third-party assets without authorization.
 Build-only: NumPy https://numpy.org/
 Corresponding source and license information:
